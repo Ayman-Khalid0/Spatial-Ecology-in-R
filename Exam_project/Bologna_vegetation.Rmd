@@ -4,7 +4,8 @@ author: "Ayman Said"
 date: "`r Sys.Date()`"
 output:
   github_document:
-    toc: true
+    toc: false
+    number_sections: true
 ---
 
 ```{r setup, include=FALSE}
@@ -12,7 +13,32 @@ knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
                       fig.align = "center", fig.width = 9, fig.height = 6, dpi = 130)
 ```
 
-# Question
+<img src="cover.jpg" alt="The project in one image: satellite images, greenness, land use and result" width="100%">
+
+**The project in four sentences**
+
+- I measured how green the area around Bologna was on four dates in 2020, using Sentinel-2 images.
+- Forest was the greenest land use on every date, and artificial surfaces changed the least.
+- Five broad land-use classes explain at most 26% of the greenness pattern, and 72 detailed classes at most 41%.
+- Land use matters, but more than half of the variation is inside the classes.
+
+**Contents**
+
+1. [Introduction](#1-introduction)
+2. [Preparing the data](#2-preparing-the-data)
+3. [Greenness in time](#3-greenness-in-time)
+4. [Greenness and land use](#4-greenness-and-land-use): the main result
+5. [Spatial patterns](#5-spatial-patterns)
+6. [A species: where is a wild flower recorded?](#6-a-species-where-is-a-wild-flower-recorded)
+7. [Conclusions](#7-conclusions)
+8. [Data and reproducibility](#8-data-and-reproducibility)
+9. [References](#9-references)
+
+# Introduction
+
+> **In this part:** the question, the place and the data.
+
+## Question
 
 **How did vegetation greenness differ between land-use types on four dates in 2020 around Bologna, and how much of the greenness pattern does land use explain?**
 
@@ -21,6 +47,8 @@ Greenness is measured with the Normalised Difference Vegetation Index (NDVI; Tuc
 $$NDVI = \frac{NIR - Red}{NIR + Red}$$
 
 The four images are four separate observations. They are not continuous monitoring of the year.
+
+## Packages
 
 ```{r packages}
 library(terra)     # raster and vector data
@@ -32,7 +60,7 @@ library(imageRy)   # course package: ridgeline plots and multiframes
 terraOptions(progress = 0)   # no progress bars in the report
 ```
 
-# Study area and data
+## Study area and data
 
 The study area is a rectangle of about 1061 km² that covers the city of Bologna, the Po Plain to the north and the first Apennine hills to the south.
 
@@ -40,6 +68,7 @@ The study area is a rectangle of about 1061 km² that covers the city of Bologna
 |---|---|---|
 | Sentinel-2 Level-2A, tile T32TPQ, baseline 05.00 | Copernicus | Red (B04) and NIR (B08) at 10 m, scene classification (SCL) at 20 m |
 | Detailed land use 2020 | Regione Emilia-Romagna | Five broad land-use classes |
+| Plant observations, 2018 to 2022 | GBIF | Where a wild flower is recorded |
 
 Images: 28 February, 23 May, 21 August and 9 November 2020.
 
@@ -59,7 +88,7 @@ sbar(5000, "bottomleft", label = "5 km")
 
 "Water-related" includes vegetated river beds, not only open water, so a fairly high NDVI is expected there.
 
-# The satellite image
+## The satellite image
 
 Sentinel-2 measures light that we cannot see. The same image is shown twice: on the left as our eyes would see it, and on the right with the near infrared (NIR) band on the red channel.
 
@@ -77,7 +106,9 @@ lines(study_area, col = "white", lwd = 2)
 
 **Interpretation:** healthy leaves reflect a lot of near infrared light, so on the right dense vegetation is red. The wooded hills in the south are almost entirely red, the northern plain is a mosaic of red and pale fields, and the city, roads and industrial areas are blue-green. The white line is the study area.
 
-# From satellite image to NDVI
+# Preparing the data
+
+> **In this part:** how a satellite image becomes a map of greenness.
 
 This step needs the original images, so the code is shown here but run in `scripts/02_corrected_ndvi_preparation.R`.
 
@@ -114,7 +145,11 @@ coverage    <- 100 * valid_cells / study_cells
 
 Pixels valid on all four dates cover **`r round(coverage, 2)`%** of the study area.
 
-# Greenness on four dates
+# Greenness in time
+
+> **In this part:** which date is the greenest, and where greenness changes.
+
+## Four dates
 
 ```{r ndvi-maps, fig.height=8}
 plot(ndvi, range = c(-0.2, 1), fill_range = TRUE, col = viridis(100))
@@ -127,7 +162,7 @@ knitr::kable(ndvi_stats, digits = 3, caption = "NDVI on each date, all valid pix
 
 **Interpretation:** mean NDVI was highest in `r months[which.max(ndvi_stats$mean)]` (`r round(max(ndvi_stats$mean), 2)`) and lowest in `r months[which.min(ndvi_stats$mean)]` (`r round(min(ndvi_stats$mean), 2)`).
 
-## Distribution of values
+### Distribution of values
 
 A ridgeline plot shows the whole distribution on each date, not only the mean. A regular sample of about 100,000 pixels keeps it fast.
 
@@ -138,7 +173,7 @@ im.ridgeline(ndvi_small)
 
 **Interpretation:** February, August and November have two peaks: one near 0.1 (little vegetation, such as buildings and bare soil) and one much greener. In May the low peak almost disappears and most pixels are close to 0.9, which suggests that many fields that are bare on the other dates were covered by vegetation. A single mean hides this mixture.
 
-# Change between dates
+## Change between dates
 
 ```{r change-maps, fig.width=12, fig.height=4}
 change <- c(ndvi$May - ndvi$February,
@@ -157,7 +192,31 @@ knitr::kable(change_stats, digits = 3, caption = "NDVI change between consecutiv
 
 **Interpretation:** blue means greener and red means less green than on the earlier date. In all three comparisons the standard deviation is larger than the mean change: many pixels changed far more than the average, or in the opposite direction, so the regional mean hides most of the change. The strongest changes form field-shaped patches on the northern plain, while the city changes little.
 
-# Greenness by land use
+## August against November
+
+```{r hexbin}
+# Random sample of pixels: one row per pixel, one column per date
+set.seed(123)
+s <- spatSample(ndvi, 100000, method = "random", na.rm = TRUE, as.df = TRUE)
+
+r_aug_nov <- cor(s$August, s$November)
+
+ggplot(s, aes(August, November)) +
+  geom_hex(bins = 60) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed") +
+  scale_fill_viridis(option = "mako", direction = -1, trans = "log10") +
+  coord_equal() +
+  labs(x = "August NDVI", y = "November NDVI", fill = "Pixels") +
+  theme_minimal()
+```
+
+**Interpretation:** pixels that were green in August tended to be green in November (Pearson r = `r round(r_aug_nov, 2)`). Points below the dashed line lost greenness. The pixels gather in two dense groups, one with little vegetation on both dates and one green on both dates. The wide spread between them shows places that changed.
+
+# Greenness and land use
+
+> **In this part:** the main result: how much land use explains.
+
+## Five broad classes
 
 ```{r landuse-stats}
 lu_mean <- zonal(ndvi, landuse, fun = "mean", na.rm = TRUE)
@@ -283,7 +342,11 @@ ggplot(heat, aes(Month, Use, fill = NDVI)) +
 - **Meadows and non-irrigated arable land** dip in August and are greener again in November.
 - **Roads and industrial areas** hardly change. Urban housing is much greener than both, which suggests that its pixels include gardens and trees.
 
-# Local variability
+# Spatial patterns
+
+> **In this part:** where greenness varies over short distances, and how four maps become two.
+
+## Local variability
 
 The standard deviation in a moving window shows where greenness changes over short distances. Spectral heterogeneity of this kind has been used as a proxy of species diversity (Rocchini et al., 2010); here it is only a measure of landscape texture, because no species data were collected.
 
@@ -299,13 +362,12 @@ sd_means <- global(local_sd, "mean", na.rm = TRUE)$mean
 
 **Interpretation:** mean local variability rises from `r round(sd_means[1], 3)` to `r round(sd_means[2], 3)` with the larger window, because a larger window crosses more field, road and river edges. The result depends on the scale chosen.
 
-# Multivariate analysis: PCA
+## Multivariate analysis: PCA
 
 The four dates are correlated. Principal component analysis (Jolliffe & Cadima, 2016) summarises them in fewer, uncorrelated axes. The variables are not standardised because all four are NDVI, in the same unit.
 
 ```{r pca}
-set.seed(123)
-s <- spatSample(ndvi, 100000, method = "random", na.rm = TRUE, as.df = TRUE)
+# s is the sample of 100,000 pixels taken in part 3
 
 pca <- prcomp(s, center = TRUE, scale. = FALSE)
 
@@ -362,21 +424,107 @@ axis(2, 1:3, c("low", "mid", "high"), tick = FALSE)
 
 "Low", "mid" and "high" are relative to this study area. The city falls in the high PC2 class mainly because its greenness hardly changes and the middle of the PC2 scale is close to zero. It does not mean that the city becomes much greener in autumn.
 
-# August against November
+# A species: where is a wild flower recorded?
 
-```{r hexbin}
-r_aug_nov <- cor(s$August, s$November)
+> **In this part:** real plant observations are added to the landscape.
 
-ggplot(s, aes(August, November)) +
-  geom_hex(bins = 60) +
-  geom_abline(slope = 1, intercept = 0, linetype = "dashed") +
-  scale_fill_viridis(option = "mako", direction = -1, trans = "log10") +
-  coord_equal() +
-  labs(x = "August NDVI", y = "November NDVI", fill = "Pixels") +
-  theme_minimal()
+The previous sections describe the landscape. This one adds a species: the broad-leaved anemone (*Anemone hortensis*), a wild flower that blooms in late winter and spring. The observations come from GBIF, a free database, and were made between February and April, 2018 to 2022.
+
+People do not look for plants everywhere, so the map of a species also shows where people walk. To reduce this problem, the anemone is compared with **all plants** recorded in the same months, and not only with random places.
+
+```{r species-data}
+library(spatstat)   # point pattern analysis
+
+plants <- read.csv("data/plants_gbif.csv")                  # made by scripts/13_species_data.R
+plants$anemone <- plants$species %in% "Anemone hortensis"
+
+# Keep one record per species and place
+plants <- plants[!duplicated(plants[, c("species", "decimalLongitude", "decimalLatitude")]), ]
+
+points <- vect(plants, geom = c("decimalLongitude", "decimalLatitude"), crs = "EPSG:4326")
+points <- crop(project(points, crs(ndvi)), study_area)
+
+anemone <- points[points$anemone]
+others  <- points[!points$anemone]
 ```
 
-**Interpretation:** pixels that were green in August tended to be green in November (Pearson r = `r round(r_aug_nov, 2)`). Points below the dashed line lost greenness. The pixels gather in two dense groups, one with little vegetation on both dates and one green on both dates. The wide spread between them shows places that changed.
+There are **`r nrow(anemone)`** different anemone points and `r nrow(others)` points of other plants.
+
+## Density map
+
+```{r species-density, fig.width=12, fig.height=5.5}
+e  <- as.vector(ext(study_area))
+xy <- crds(anemone)
+pattern <- ppp(xy[, 1], xy[, 2], window = owin(e[1:2], e[3:4]))
+
+# Smoothing width (sigma) = 1000 m; * 1e6 changes points per square metre to square km
+density_map <- density(pattern, sigma = 1000) * 1e6
+
+# Turn the result into a raster, to plot it like the other maps
+density_map <- rast(as.data.frame(density_map), type = "xyz", crs = crs(ndvi))
+density_map <- mask(density_map, study_area)
+
+im.multiframe(1, 2)
+plot(landuse, type = "classes", col = adjustcolor(class_colours, 0.5), legend = FALSE,
+     axes = FALSE, mar = c(1, 1, 3, 5), main = "Anemone points on land use")
+points(anemone, pch = 21, bg = "black", col = "white", cex = 0.9)
+plot(density_map, col = magma(100), axes = FALSE, mar = c(1, 1, 3, 5),
+     main = "Anemone points per square km")
+
+# Share of points in the southern half of the study area
+middle <- mean(e[3:4])
+south  <- function(p) round(100 * mean(crds(p)[, 2] < middle))
+```
+
+**Interpretation:** the anemone is recorded almost only in the south: **`r south(anemone)`%** of its points are in the southern half of the study area, against `r south(others)`% of the other plants. People record more plants in the south in general, but this explains only part of the pattern. The points concentrate where the city meets the hills, and the plain is almost empty.
+
+## Is it recorded in greener places?
+
+Each point can be up to 100 m from its true position, so NDVI is averaged in a circle of 100 m around it. February is used because it is the image closest to the flowering season.
+
+```{r species-ndvi, fig.height=4.5}
+set.seed(123)
+random <- spatSample(ndvi$February, 2000, method = "random", na.rm = TRUE, as.points = TRUE)
+
+ndvi_around <- function(p) {
+  extract(ndvi$February, buffer(p, 100), fun = "mean", na.rm = TRUE)[, 2]
+}
+greenness <- list("Random places" = ndvi_around(random),
+                  "All other plants" = ndvi_around(others),
+                  "Anemone" = ndvi_around(anemone))
+
+green <- data.frame(NDVI  = unlist(greenness),
+                    Group = factor(rep(names(greenness), lengths(greenness)),
+                                   levels = names(greenness)))
+
+ggplot(green, aes(NDVI, Group, fill = Group)) +
+  geom_violin(colour = NA, alpha = 0.6) +
+  geom_boxplot(width = 0.15, outlier.shape = NA) +
+  scale_fill_manual(values = c("grey60", "#009E73", "#CC79A7"), guide = "none") +
+  labs(x = "NDVI in February, 100 m around each point", y = NULL) +
+  theme_minimal(base_size = 13)
+
+medians <- sapply(greenness, median, na.rm = TRUE)
+```
+
+```{r species-landuse}
+share <- function(p) {
+  class <- factor(extract(landuse, p)[, 2], levels = 1:5)
+  round(100 * prop.table(table(class)), 1)
+}
+lu_share <- data.frame(Class = classes,
+                       Study_area = round(100 * lu_n / sum(lu_n), 1),
+                       Other_plants = as.vector(share(others)),
+                       Anemone = as.vector(share(anemone)))
+knitr::kable(lu_share, col.names = c("Class", "Study area", "Other plants", "Anemone"),
+             caption = "Where the points are, in % of each group")
+```
+
+**Interpretation:**
+
+- **Greenness:** the median NDVI around the anemone is `r sprintf("%.2f", medians[3])`, against `r sprintf("%.2f", medians[2])` for other plants and `r sprintf("%.2f", medians[1])` for random places. The difference is small. The clearer result is that the anemone avoids the extremes: it is rarely recorded in places with very low or very high NDVI.
+- **Land use:** compared with other plants, the anemone is recorded less in artificial areas (`r round(lu_share$Anemone[1])`% against `r round(lu_share$Other_plants[1])`%) and more in agricultural and forest areas. "Artificial" also includes parks and gardens.
+- **What NDVI does not show:** hills and plain can be equally green, but the flower is found almost only in the hills. Greenness alone does not explain where a species lives.
 
 # Conclusions
 
@@ -384,17 +532,22 @@ ggplot(s, aes(August, November)) +
 2. Agricultural areas had the largest drop from May to August. The drop is concentrated in arable land; vineyards did not lose greenness.
 3. Five broad land-use classes explain at most `r round(max(eta2))`% of the NDVI variance, and `r n_detailed` detailed classes at most `r round(max(eta2_detailed))`%. A more detailed map helps, but more than half of the variation is still inside the classes.
 4. Two axes, overall greenness and early against late greenness, hold `r round(sum(explained[1:2]))`% of the variation between the four dates.
+5. The broad-leaved anemone is recorded almost only in the southern hills, more clearly than other plants. Its places are only slightly greener than the others, so greenness alone does not explain where it is found.
 
-# Limitations
+## Limitations
 
 - Four dates in one year cannot show a trend or the exact timing of the season.
 - NDVI is not biomass or biodiversity, and it saturates in dense vegetation.
 - The cloud mask is automatic and keeps SCL classes 2 (dark areas) and 7 (unclassified), so some shadow or thin cloud may remain. Low sun in February and November increases shadow on north-facing slopes.
 - Pixels with zero or negative reflectance are removed. This can affect dark surfaces such as water: valid pixels cover about 96% of the wetland class and 98% of the water-related class, against more than 99% of the other three.
 - 10 m pixels on class borders mix two land uses.
-- There were no field data to validate the results.
+- There were no field data to validate the maps.
+- The plant observations show where people recorded a species, not everywhere it grows. Many names were given automatically by a plant app, so some may be wrong.
+- The plants were recorded from 2018 to 2022, but the land use and NDVI are from 2020.
 
-# Reproducibility check
+# Data and reproducibility
+
+## Reproducibility check
 
 The values below compare this run with the results saved on 17 December 2026.
 
@@ -411,7 +564,7 @@ check[, 2:3] <- lapply(check[, 2:3], function(x) format(round(x, 4), scientific 
 knitr::kable(check, align = "lrrl")
 ```
 
-# Data availability
+## Data availability
 
 - **Sentinel-2:** Copernicus Data Space Ecosystem, Level-2A, processing baseline 05.00. Products:
     - `S2A_MSIL2A_20200228T101021_N0500_R022_T32TPQ_20230613T172424`
@@ -419,6 +572,7 @@ knitr::kable(check, align = "lrrl")
     - `S2B_MSIL2A_20200821T100559_N0500_R022_T32TPQ_20230512T235511`
     - `S2B_MSIL2A_20201109T101239_N0500_R022_T32TPQ_20230404T061355`
 - **Land use:** *Uso del suolo di dettaglio 2020*, Geoportale Regione Emilia-Romagna.
+- **Plant observations:** GBIF.org, downloaded in December 2026 with `scripts/13_species_data.R`. Main datasets: Pl@ntNet automatically identified occurrences (https://doi.org/10.15468/mma2ec), iNaturalist Research-grade Observations (https://doi.org/10.15468/ab3s5x) and Pl@ntNet observations (https://doi.org/10.15468/gtebaa).
 - **Code:** the `scripts/` folder rebuilds every file from these sources. The rasters are too large for GitHub.
 
 # References
