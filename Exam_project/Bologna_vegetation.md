@@ -1,7 +1,7 @@
 Vegetation greenness and land use around Bologna in 2020
 ================
 Ayman Said
-2026-12-27
+2026-1-27
 
 <img src="cover.jpg" alt="The project in one image: satellite images, greenness, land use and result" width="100%">
 
@@ -446,7 +446,7 @@ to the least green at the bottom.
 The standard deviation in a moving window shows where greenness changes
 over short distances. Spectral heterogeneity of this kind has been used
 as a proxy of species diversity (Rocchini et al., 2010); here it is only
-a measure of landscape texture, because no species data were collected.
+a measure of landscape texture, because I did not compare it with species data.
 
 ``` r
 sd3 <- focal(ndvi$May, w = 3, fun = "sd")   # 30 m window
